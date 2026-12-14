@@ -1,0 +1,8 @@
+{
+  "axis_mode": "observations",
+  "labels": "all",
+  "size_px": [2560, 1440],
+  "goal_mode": "reduce",
+  "auto_plot_on_weight": false,
+  "keep_only_latest": true
+}

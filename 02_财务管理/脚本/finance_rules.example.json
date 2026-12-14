@@ -1,0 +1,25 @@
+{
+  "description": "个人财务复盘自定义规则模板。复制为 finance_rules.json 后按需修改（finance_rules.json 已被 .gitignore 忽略，不会泄露隐私）。",
+  "wallet_rules": {
+    "shared_wallet_keywords": ["情侣小荷包", "共同小荷包", "家庭小荷包"],
+    "goal_savings_keywords": ["目标储蓄", "旅行基金", "买车基金", "心愿储蓄"]
+  },
+  "income_counterparty_rules": [
+    {
+      "source": "WeChat Pay",
+      "match_type": "exact",
+      "counterparty": "示例客户工作室",
+      "category": "副业与接单",
+      "confidence": "高",
+      "note": "微信中来自固定接单客户的收款统一归入副业与接单"
+    },
+    {
+      "source": "WeChat Pay",
+      "match_type": "contains",
+      "counterparty": "家庭资助账户",
+      "category": "礼金与家庭支持",
+      "confidence": "高",
+      "note": "家庭成员转账统一归入礼金与家庭支持"
+    }
+  ]
+}

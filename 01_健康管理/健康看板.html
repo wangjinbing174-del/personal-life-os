@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人健康数据看板 · SQLite 本地离线版</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #ffffff; --ink: #1d2734; --muted: #667382;
+    --line: #e4e9ef; --down: #007b83; --up: #c56a38; --gold: #9c741a;
+    --accent: #2563eb; --ma: #6366f1; --pill-bg: #eef2f6; --shadow: 0 2px 10px rgba(29,39,52,.05);
+  }
+  [data-theme="dark"] {
+    --bg: #0f141a; --card: #171e26; --ink: #e8edf2; --muted: #8b98a6;
+    --line: #27313d; --down: #2dd4bf; --up: #fb923c; --gold: #eab308;
+    --accent: #60a5fa; --ma: #a5b4fc; --pill-bg: #222c37; --shadow: 0 2px 12px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--ink); line-height: 1.5; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
+  .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.2px; }
+  .title .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg { display: inline-flex; background: var(--pill-bg); padding: 3px; border-radius: 10px; gap: 2px; }
+  .seg button, .btn {
+    border: none; background: transparent; color: var(--muted); padding: 6px 12px;
+    border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: .15s;
+  }
+  .seg button.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .btn { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn:hover { border-color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .kpi .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi .val { font-size: 26px; font-weight: 700; margin: 4px 0; letter-spacing: -0.5px; }
+  .kpi .meta { font-size: 12px; color: var(--muted); }
+  .down { color: var(--down); } .up { color: var(--up); } .gold { color: var(--gold); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow); position: relative; }
+  .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .card-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .line-sw { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+  .chart-box { width: 100%; overflow: hidden; position: relative; }
+  svg { display: block; width: 100%; height: auto; }
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 99; display: none;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,.16); max-width: 320px; font-size: 12.5px;
+  }
+  .tooltip .t-date { font-weight: 700; font-size: 13.5px; margin-bottom: 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .tooltip .t-row { display: flex; justify-content: space-between; gap: 14px; margin: 3px 0; }
+  .tooltip .t-note { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 11.5px; }
+  .progress { height: 6px; background: var(--pill-bg); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .progress > div { height: 100%; background: var(--down); border-radius: 99px; }
+  .detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .detail-title-wrap { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .detail-title-wrap h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .count-pill { font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--pill-bg); padding: 2px 8px; border-radius: 99px; }
+  .detail-hint { font-size: 12px; color: var(--muted); }
+  .detail-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .search-box { position: relative; display: inline-flex; align-items: center; }
+  .search-box svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
+  .search-box input {
+    background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 9px;
+    padding: 6px 28px 6px 30px; font-size: 12.5px; width: 220px; max-width: 100%; outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37,99,235,.10); }
+  .search-clear {
+    position: absolute; right: 6px; border: none; background: transparent; color: var(--muted);
+    cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; display: none;
+  }
+  .search-clear.show { display: inline-block; }
+  .search-clear:hover { color: var(--ink); background: var(--pill-bg); }
+  .tbl-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+  table.detail-tbl { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: auto; }
+  table.detail-tbl th {
+    font-size: 11.5px; color: var(--muted); font-weight: 600; background: var(--bg);
+    padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap;
+  }
+  table.detail-tbl th.num, table.detail-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.detail-tbl td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.detail-tbl tbody tr:last-child td { border-bottom: none; }
+  tr.day-row { cursor: pointer; transition: background .12s; }
+  tr.day-row:hover { background: rgba(99,102,241,.04); }
+  [data-theme="dark"] tr.day-row:hover { background: rgba(255,255,255,.03); }
+  tr.day-row.open { background: rgba(0,123,131,.05); }
+  .date-cell { white-space: nowrap; }
+  .date-main { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .date-wd { font-size: 11px; color: var(--muted); margin-left: 5px; font-weight: 500; }
+  .wt-cell { white-space: nowrap; }
+  .wt-main { font-weight: 700; font-size: 13.5px; color: var(--ink); }
+  .wt-delta { font-size: 11px; font-weight: 600; margin-left: 5px; }
+  .wt-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .metric-cell { white-space: nowrap; min-width: 88px; }
+  .metric-val { font-weight: 600; color: var(--ink); }
+  .metric-unit { font-size: 11px; color: var(--muted); margin-left: 2px; font-weight: 500; }
+  .mini-bar { height: 4px; width: 64px; margin-left: auto; margin-top: 4px; background: var(--pill-bg); border-radius: 99px; overflow: hidden; }
+  .mini-bar > i { display: block; height: 100%; border-radius: 99px; }
+  .empty-val { color: var(--muted); opacity: .55; }
+  .event-cell { max-width: 360px; }
+  .event-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .event-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+  .event-txt.strong { color: var(--ink); }
+  .act-cell { white-space: nowrap; text-align: right; width: 68px; }
+  .row-toggle {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600;
+    color: var(--muted); background: var(--pill-bg); padding: 3px 8px; border-radius: 7px; transition: .15s;
+  }
+  tr.day-row:hover .row-toggle { color: var(--ink); }
+  tr.day-row.open .row-toggle { background: rgba(0,123,131,.14); color: var(--down); }
+  .row-toggle .chev { display: inline-block; font-size: 10px; transition: transform .16s; }
+  tr.day-row.open .row-toggle .chev { transform: rotate(180deg); }
+  tr.detail-row { display: none; background: var(--bg); }
+  tr.detail-row.open { display: table-row; }
+  tr.detail-row > td { padding: 0; border-bottom: 1px solid var(--line); }
+  .detail-panel { padding: 16px 18px; border-left: 3px solid var(--down); }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .detail-box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+  .detail-box .d-k { font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; letter-spacing: .2px; }
+  .detail-box .d-v { color: var(--ink); line-height: 1.55; }
+  .meal-sec-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .meal-subtbl { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .meal-subtbl th { position: static; background: var(--pill-bg); padding: 7px 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; text-align: left; border-bottom: 1px solid var(--line); }
+  .meal-subtbl th.num, .meal-subtbl td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .meal-subtbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .meal-subtbl tbody tr:last-child td { border-bottom: none; }
+  .meal-subtbl tfoot td { background: var(--bg); font-weight: 700; border-top: 1px solid var(--line); padding: 7px 10px; }
+  .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; flex-shrink: 0; background: var(--pill-bg); color: var(--muted); }
+  .badge.str { background: rgba(0,123,131,.14); color: var(--down); }
+  .badge.cardio { background: rgba(37,99,235,.12); color: var(--accent); }
+  .badge.rest { background: var(--pill-bg); color: var(--muted); }
+  .badge.pending { background: rgba(156,116,26,.13); color: var(--gold); }
+  .tbl-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .tbl-footer-acts { display: flex; gap: 8px; align-items: center; }
+  .empty-state { text-align: center; padding: 36px 16px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="title">
+      <h1>个人健康交互看板</h1>
+      <div class="sub" id="subtitle"></div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="rangeSeg">
+        <button data-days="14">近14天</button>
+        <button data-days="30">近30天</button>
+        <button data-days="60" class="active">近60天</button>
+        <button data-days="0">全部历史</button>
+      </div>
+      <div class="seg" id="axisSeg">
+        <button data-axis="observations" class="active">仅记录日期</button>
+        <button data-axis="calendar">真实日历</button>
+      </div>
+      <button class="btn" id="themeBtn">切换暗色</button>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpiGrid"></div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>体重趋势与 7 日均重</h2>
+      <div class="legend">
+        <span class="legend-item"><span class="line-sw" style="background:var(--down)"></span>较前次下降</span>
+        <span class="legend-item"><span class="line-sw" style="background:var(--up)"></span>较前次上升</span>
+        <span class="legend-item" id="toggleMa"><span class="line-sw" style="background:var(--ma)"></span>7日均重（点击开关）</span>
+        <span class="legend-item"><span class="dot" style="background:var(--down)"></span>力量训练日</span>
+      </div>
+    </div>
+    <div class="chart-box" id="weightChart"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 id="nutTitle">每日热量摄入 vs 目标线</h2>
+      <div class="seg" id="nutSeg">
+        <button data-metric="kcal" class="active">热量 (kcal)</button>
+        <button data-metric="protein">蛋白质 (g)</button>
+        <button data-metric="added_sugar">添加糖 (g)</button>
+        <button data-metric="sodium">钠 (mg)</button>
+      </div>
+    </div>
+    <div class="chart-box" id="nutChart"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2 id="recTitle">恢复与活动：每日睡眠时长 (h)</h2>
+      <div class="seg" id="recSeg">
+        <button data-metric="sleep" class="active">睡眠 (h)</button>
+        <button data-metric="rhr">静息心率 (bpm)</button>
+        <button data-metric="stress">压力均值</button>
+        <button data-metric="steps">步数</button>
+      </div>
+    </div>
+    <div class="chart-box" id="recChart"></div>
+  </div>
+
+  <div class="card">
+    <div class="detail-head">
+      <div class="detail-title-wrap">
+        <h2>区间内每日明细</h2>
+        <span class="count-pill" id="detailCount">0 天</span>
+        <span class="detail-hint">点击任意一天查看饮食流水与小结</span>
+      </div>
+      <div class="detail-toolbar">
+        <div class="seg" id="trainSeg">
+          <button data-train="all" class="active">全部</button>
+          <button data-train="str">力量</button>
+          <button data-train="cardio">有氧/步行</button>
+          <button data-train="pending">待补充</button>
+        </div>
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchInput" placeholder="搜索食物、训练、日期或备注...">
+          <button type="button" class="search-clear" id="searchClear" title="清空搜索">×</button>
+        </div>
+      </div>
+    </div>
+    <div class="tbl-wrap">
+      <table class="detail-tbl">
+        <thead id="detailHead"></thead>
+        <tbody id="detailBody"></tbody>
+      </table>
+    </div>
+    <div class="tbl-footer" id="detailFooter"></div>
+  </div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const DATA = {"generated_at": "2026-12-13 23:18:42-0800", "settings": {"stage_kg": null, "target_kg": 66.0, "kcal_target": null, "protein_min": null, "protein_max": null, "height_cm": 175.0}, "records": [{"date": "2025-11-01", "weight": 72.4, "waist": 84.0, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成上肢推力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": null}, {"date": "2025-11-02", "weight": 72.2, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 72.3}, {"date": "2025-11-03", "weight": 72.0, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成下肢与核心力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 72.2}, {"date": "2025-11-04", "weight": 71.9, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 72.12}, {"date": "2025-11-05", "weight": 71.7, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成上肢拉力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "维生素D3: 每日随午餐1粒（示例）", "ma7": 72.04}, {"date": "2025-11-06", "weight": 71.8, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 72.0}, {"date": "2025-11-07", "weight": 71.5, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成户外慢跑 5km（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.93}, {"date": "2025-11-08", "weight": 71.3, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.77}, {"date": "2025-11-09", "weight": 71.2, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成上肢推力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.63}, {"date": "2025-11-10", "weight": 71.0, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.49}, {"date": "2025-11-11", "weight": 70.9, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成下肢与核心力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.34}, {"date": "2025-11-12", "weight": 70.7, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.2}, {"date": "2025-11-13", "weight": 70.6, "waist": null, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "完成上肢拉力量训练（45分钟，体感良好）", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 71.03}, {"date": "2025-11-14", "weight": 70.4, "waist": 82.2, "kcal": 1690.0, "protein": 118.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "meal_items": 3, "meals": [{"type": "早餐", "food": "燕麦牛奶+水煮蛋2个+蓝莓", "portion": "—", "kcal": 450.0, "prot": 28.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "午餐", "food": "香煎鸡胸肉+杂粮饭+清炒西兰花", "portion": "—", "kcal": 680.0, "prot": 52.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}, {"type": "晚餐", "food": "番茄豆腐肥牛汤+生菜", "portion": "—", "kcal": 560.0, "prot": 38.0, "added_sugar": null, "natural_sugar": null, "sodium": null, "notes": "", "done": true}], "sleep_h": null, "sleep_score": null, "sleep_span": "", "steps": null, "rhr": null, "avg_hr": null, "stress": null, "strength": false, "training": "", "conclusion": "", "condition": "晨起空腹", "completeness": "", "events": "", "ma7": 70.87}]};
+const S = DATA.settings;
+const ALL = DATA.records;
+const WT_ALL = ALL.filter(r => r.weight !== null);
+
+let state = { days: 60, axis: 'observations', showMa: true, nutMetric: 'kcal', recMetric: 'sleep', query: '', trainFilter: 'all', pageSize: 10, openDates: new Set() };
+
+const parseDate = s => new Date(s + 'T00:00:00');
+const fmt = (v, d=2) => v == null ? '—' : Number(v).toFixed(d);
+
+function initKPIs() {
+  document.getElementById('subtitle').textContent =
+    `数据源：本地 SQLite (health.db) · 共 ${WT_ALL.length} 次有效称重 · 更新于 ${DATA.generated_at}`;
+  if (!WT_ALL.length) return;
+  const first = WT_ALL[0], last = WT_ALL[WT_ALL.length - 1], prev = WT_ALL[WT_ALL.length - 2];
+  const net = last.weight - first.weight;
+  const diffPrev = prev ? last.weight - prev.weight : 0;
+  const targetGap = S.target_kg != null ? last.weight - S.target_kg : null;
+  const pct = (S.target_kg != null && first.weight > S.target_kg)
+    ? Math.min(100, Math.max(0, (first.weight - last.weight) / (first.weight - S.target_kg) * 100)) : 0;
+
+  // 7d vs prev 7d
+  const lastDt = parseDate(last.date);
+  const w7 = WT_ALL.filter(r => (lastDt - parseDate(r.date))/86400000 <= 6).map(r => r.weight);
+  const w7p = WT_ALL.filter(r => { const dd=(lastDt-parseDate(r.date))/86400000; return dd>=7 && dd<=13; }).map(r => r.weight);
+  const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+  const a7 = avg(w7), a7p = avg(w7p);
+
+  // Recent 14d nutrition (exclude partial < 800 kcal)
+  const nut14 = ALL.filter(r => (lastDt - parseDate(r.date))/86400000 <= 13 && r.kcal != null && r.kcal >= 800);
+  const avgK = avg(nut14.map(r => r.kcal)), avgP = avg(nut14.map(r => r.protein));
+
+  document.getElementById('kpiGrid').innerHTML = `
+    <div class="kpi">
+      <div class="label">最新体重 (${last.date})</div>
+      <div class="val">${fmt(last.weight)} kg</div>
+      <div class="meta">较前次 <b class="${diffPrev<=0?'down':'up'}">${diffPrev>=0?'+':''}${fmt(diffPrev)} kg</b> · 累计 <b class="${net<=0?'down':'up'}">${net>=0?'+':''}${fmt(net)} kg</b></div>
+    </div>
+    <div class="kpi">
+      <div class="label">最终目标进度 (${fmt(S.target_kg)} kg)</div>
+      <div class="val">${targetGap != null && targetGap <= 0 ? '已达标' : '还差 ' + fmt(targetGap) + ' kg'}</div>
+      <div class="meta">阶段目标 ${fmt(S.stage_kg)} kg ${S.stage_kg != null && last.weight <= S.stage_kg ? '✅ 已达成' : ''}</div>
+      <div class="progress"><div style="width:${pct.toFixed(1)}%"></div></div>
+    </div>
+    <div class="kpi">
+      <div class="label">近 7 日均重 (${w7.length}/7天)</div>
+      <div class="val">${fmt(a7)} kg</div>
+      <div class="meta">${a7p != null ? `较前7日 (${fmt(a7p)}) <b class="${a7-a7p<=0?'down':'up'}">${a7-a7p>=0?'+':''}${fmt(a7-a7p)} kg/周</b>` : '暂无前周对比'}</div>
+    </div>
+    <div class="kpi">
+      <div class="label">近 14 天完整饮食均值 (${nut14.length}天)</div>
+      <div class="val">${avgK ? Math.round(avgK) : '—'} <span style="font-size:14px;font-weight:600;color:var(--muted)">kcal</span></div>
+      <div class="meta">蛋白均 <b>${fmt(avgP, 1)} g</b> · 目标 ${S.kcal_target || '—'} kcal / ${S.protein_min || '—'}–${S.protein_max || '—'} g</div>
+    </div>`;
+}
+
+function getFiltered() {
+  if (!ALL.length) return [];
+  if (state.days === 0) return ALL;
+  const lastDt = parseDate(ALL[ALL.length - 1].date);
+  return ALL.filter(r => (lastDt - parseDate(r.date)) / 86400000 <= state.days - 1);
+}
+
+const tip = document.getElementById('tooltip');
+function showTip(e, rec) {
+  const rows = [
+    `<div class="t-row"><span>实测体重</span><b>${rec.weight != null ? fmt(rec.weight)+' kg' : '未记录'}</b></div>`,
+    rec.ma7 != null ? `<div class="t-row"><span>7日均重</span><b>${fmt(rec.ma7)} kg</b></div>` : '',
+    rec.waist != null ? `<div class="t-row"><span>腰围</span><b>${fmt(rec.waist,1)} cm</b></div>` : '',
+    `<div class="t-row"><span>已记热量 / 蛋白</span><b>${rec.kcal != null ? Math.round(rec.kcal)+' kcal / '+fmt(rec.protein,1)+' g' : '未记录'}</b></div>`,
+    (rec.added_sugar != null || rec.natural_sugar != null) ? `<div class="t-row"><span>添加糖 / 天然糖</span><b>${rec.added_sugar != null ? fmt(rec.added_sugar,1)+' g' : '—'} / ${rec.natural_sugar != null ? fmt(rec.natural_sugar,1)+' g' : '—'}</b></div>` : '',
+    rec.sodium != null ? `<div class="t-row"><span>已记钠摄入</span><b>${Math.round(rec.sodium)} mg</b></div>` : '',
+    rec.sleep_h != null ? `<div class="t-row"><span>睡眠时长</span><b>${fmt(rec.sleep_h)} h${rec.sleep_score != null ? '（'+Math.round(rec.sleep_score)+'分）' : ''}</b></div>` : '',
+    rec.rhr != null ? `<div class="t-row"><span>静息 / 日均心率</span><b>${Math.round(rec.rhr)} / ${rec.avg_hr != null ? Math.round(rec.avg_hr) : '—'} bpm</b></div>` : '',
+    rec.stress != null ? `<div class="t-row"><span>压力均值</span><b>${Math.round(rec.stress)}</b></div>` : '',
+    rec.steps != null ? `<div class="t-row"><span>每日步数</span><b>${rec.steps.toLocaleString()} 步</b></div>` : '',
+  ].filter(Boolean).join('');
+  const notes = [
+    rec.training ? `训练：${rec.training.slice(0, 75)}` : '',
+    rec.events ? `事件：${rec.events.slice(0, 75)}` : '',
+  ].filter(Boolean).join('<br>');
+  tip.innerHTML = `<div class="t-date">${rec.date} ${rec.strength ? '<span class="badge str">力量训练</span>' : ''}</div>${rows}${notes ? `<div class="t-note">${notes}</div>` : ''}`;
+  tip.style.display = 'block';
+  const x = Math.min(window.innerWidth - 340, e.clientX + 16);
+  const y = Math.min(window.innerHeight - 220, e.clientY + 14);
+  tip.style.left = Math.max(10, x) + 'px';
+  tip.style.top = Math.max(10, y) + 'px';
+}
+function hideTip() { tip.style.display = 'none'; }
+
+function renderWeightChart(rows) {
+  const box = document.getElementById('weightChart');
+  const pts = rows.filter(r => r.weight !== null);
+  if (!pts.length) { box.innerHTML = '<p style="color:var(--muted)">当前区间无体重记录</p>'; return; }
+  const W = 1160, H = 370, pad = { l: 56, r: 28, t: 24, b: 48 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+  const ws = pts.map(p => p.weight);
+  const showStage = S.stage_kg != null && Math.abs(S.stage_kg - ws[ws.length-1]) <= Math.max(5, (Math.max(...ws)-Math.min(...ws))*1.4);
+  const yAll = ws.concat(showStage ? [S.stage_kg] : []);
+  const minY = Math.min(...yAll) - 0.5, maxY = Math.max(...yAll) + 0.6;
+  const yPos = v => pad.t + ih * (1 - (v - minY) / (maxY - minY));
+
+  const t0 = parseDate(pts[0].date).getTime(), t1 = parseDate(pts[pts.length-1].date).getTime();
+  const xPos = (p, i) => {
+    if (pts.length === 1) return pad.l + iw / 2;
+    if (state.axis === 'observations') return pad.l + iw * (i / (pts.length - 1));
+    return pad.l + iw * ((parseDate(p.date).getTime() - t0) / Math.max(1, t1 - t0));
+  };
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+  // Y grid
+  for (let k = 0; k <= 5; k++) {
+    const val = minY + (maxY - minY) * (k / 5);
+    const y = yPos(val);
+    svg += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
+    svg += `<text x="${pad.l-10}" y="${y+4}" text-anchor="end" font-size="11.5" fill="var(--muted)">${val.toFixed(1)}</text>`;
+  }
+  // Stage goal line
+  if (showStage) {
+    const sy = yPos(S.stage_kg);
+    svg += `<line x1="${pad.l}" y1="${sy}" x2="${W-pad.r}" y2="${sy}" stroke="var(--gold)" stroke-width="1.5" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${pad.l+8}" y="${sy-6}" font-size="11.5" font-weight="600" fill="var(--gold)">阶段目标 ${fmt(S.stage_kg)} kg</text>`;
+  }
+  // Segments
+  for (let i = 1; i < pts.length; i++) {
+    const c = pts[i].weight <= pts[i-1].weight ? 'var(--down)' : 'var(--up)';
+    svg += `<line x1="${xPos(pts[i-1],i-1)}" y1="${yPos(pts[i-1].weight)}" x2="${xPos(pts[i],i)}" y2="${yPos(pts[i].weight)}" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/>`;
+  }
+  // 7-day MA line
+  if (state.showMa) {
+    const maPts = pts.map((p, i) => p.ma7 != null ? `${xPos(p,i)},${yPos(p.ma7)}` : null).filter(Boolean);
+    if (maPts.length >= 2) {
+      svg += `<polyline points="${maPts.join(' ')}" fill="none" stroke="var(--ma)" stroke-width="2" stroke-dasharray="5,4" opacity="0.85"/>`;
+    }
+  }
+  // X labels (smart thinning)
+  const step = Math.max(1, Math.ceil(pts.length / 12));
+  pts.forEach((p, i) => {
+    const x = xPos(p, i), y = yPos(p.weight);
+    const c = i === 0 ? 'var(--ink)' : (p.weight <= pts[i-1].weight ? 'var(--down)' : 'var(--up)');
+    if (i % step === 0 || i === pts.length - 1) {
+      svg += `<text x="${x}" y="${H-16}" text-anchor="middle" font-size="11" fill="var(--muted)">${p.date.slice(5)}</text>`;
+    }
+    if (p.strength) {
+      svg += `<circle cx="${x}" cy="${H-34}" r="3.2" fill="var(--down)" opacity="0.8"/>`;
+    }
+    const isLast = i === pts.length - 1;
+    svg += `<circle cx="${x}" cy="${y}" r="${isLast?6:3.8}" fill="${isLast?'var(--ink)':c}" stroke="var(--card)" stroke-width="${isLast?2:1.2}"/>`;
+    if (pts.length <= 24 || isLast || i === 0 || p.weight === Math.min(...ws) || p.weight === Math.max(...ws)) {
+      svg += `<text x="${x}" y="${y - (isLast?12:9)}" text-anchor="middle" font-size="${isLast?12.5:10.5}" font-weight="700" fill="var(--ink)">${fmt(p.weight)}</text>`;
+    }
+    svg += `<rect x="${x-12}" y="${pad.t}" width="24" height="${ih}" fill="transparent" class="hover-pt" data-idx="${i}" style="cursor:pointer"/>`;
+  });
+  svg += `</svg>`;
+  box.innerHTML = svg;
+  box.querySelectorAll('.hover-pt').forEach(el => {
+    const rec = pts[Number(el.dataset.idx)];
+    el.addEventListener('mousemove', e => showTip(e, rec));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function renderNutChart(rows) {
+  const box = document.getElementById('nutChart');
+  const m = state.nutMetric;
+  const titles = {
+    kcal: '每日热量摄入 vs 目标线',
+    protein: '每日蛋白质摄入 vs 目标区间',
+    added_sugar: '每日添加糖摄入 (g) vs 25 g 提醒线',
+    sodium: '每日钠摄入 (mg) vs 2000 mg 提醒线',
+  };
+  document.getElementById('nutTitle').textContent = titles[m] || titles.kcal;
+  const getter = r => m === 'kcal' ? r.kcal : (m === 'protein' ? r.protein : (m === 'added_sugar' ? r.added_sugar : r.sodium));
+  const pts = rows.filter(r => getter(r) != null);
+  if (!pts.length) { box.innerHTML = '<p style="color:var(--muted)">当前区间无该项营养记录（糖/钠结构化记录自 2026-11-30 开始）</p>'; return; }
+  const W = 1160, H = 250, pad = { l: 56, r: 28, t: 26, b: 36 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+  const vals = pts.map(getter);
+  const refMax = m === 'kcal' ? (S.kcal_target || 1700) : (m === 'protein' ? (S.protein_max || 140) : (m === 'added_sugar' ? 25 : 2000));
+  const maxY = Math.max(...vals, refMax) * 1.22;
+  const yPos = v => pad.t + ih * (1 - v / maxY);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let k = 0; k <= 4; k++) {
+    const val = maxY * (k / 4);
+    const y = yPos(val);
+    svg += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
+    svg += `<text x="${pad.l-10}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(val)}</text>`;
+  }
+  if (m === 'kcal' && S.kcal_target) {
+    const ty = yPos(S.kcal_target);
+    svg += `<line x1="${pad.l}" y1="${ty}" x2="${W-pad.r}" y2="${ty}" stroke="var(--gold)" stroke-width="1.5" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${W-pad.r-4}" y="${ty-5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--gold)">目标 ${S.kcal_target} kcal</text>`;
+  } else if (m === 'protein' && S.protein_min) {
+    const y1 = yPos(S.protein_min), y2 = yPos(S.protein_max || S.protein_min);
+    svg += `<rect x="${pad.l}" y="${y2}" width="${iw}" height="${Math.max(2, y1-y2)}" fill="var(--down)" opacity="0.12"/>`;
+    svg += `<line x1="${pad.l}" y1="${y1}" x2="${W-pad.r}" y2="${y1}" stroke="var(--down)" stroke-width="1.2" stroke-dasharray="5,4"/>`;
+  } else if (m === 'added_sugar') {
+    const ty = yPos(25);
+    svg += `<line x1="${pad.l}" y1="${ty}" x2="${W-pad.r}" y2="${ty}" stroke="var(--up)" stroke-width="1.4" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${W-pad.r-4}" y="${ty-5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--up)">提醒上限 25 g</text>`;
+  } else if (m === 'sodium') {
+    const ty = yPos(2000);
+    svg += `<line x1="${pad.l}" y1="${ty}" x2="${W-pad.r}" y2="${ty}" stroke="var(--up)" stroke-width="1.4" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${W-pad.r-4}" y="${ty-5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--up)">提醒线 2000 mg</text>`;
+  }
+  const bw = Math.max(4, Math.min(28, (iw / pts.length) * 0.65));
+  const step = Math.max(1, Math.ceil(pts.length / 12));
+  pts.forEach((p, i) => {
+    const v = getter(p);
+    const x = pad.l + iw * ((i + 0.5) / pts.length);
+    const y = yPos(v), h = Math.max(2, pad.t + ih - y);
+    let col = 'var(--accent)';
+    if (m === 'kcal') col = v < 1400 ? 'var(--up)' : (S.kcal_target && v > S.kcal_target + 250 ? 'var(--gold)' : 'var(--down)');
+    else if (m === 'protein') col = (S.protein_min && v >= S.protein_min) ? 'var(--down)' : 'var(--up)';
+    else if (m === 'added_sugar') col = v > 25 ? 'var(--up)' : (v > 10 ? 'var(--gold)' : 'var(--down)');
+    else if (m === 'sodium') col = v > 2000 ? 'var(--up)' : 'var(--down)';
+    svg += `<rect x="${x-bw/2}" y="${y}" width="${bw}" height="${h}" rx="3" fill="${col}" opacity="0.82" class="hover-bar" data-idx="${i}" style="cursor:pointer"/>`;
+    if (pts.length <= 15) {
+      svg += `<text x="${x}" y="${y-5}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">${m==='added_sugar'?fmt(v,1):Math.round(v)}</text>`;
+    }
+    if (i % step === 0 || i === pts.length - 1) {
+      svg += `<text x="${x}" y="${H-12}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${p.date.slice(5)}</text>`;
+    }
+  });
+  svg += `</svg>`;
+  box.innerHTML = svg;
+  box.querySelectorAll('.hover-bar').forEach(el => {
+    const rec = pts[Number(el.dataset.idx)];
+    el.addEventListener('mousemove', e => showTip(e, rec));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function renderRecChart(rows) {
+  const box = document.getElementById('recChart');
+  const m = state.recMetric;
+  const titles = {
+    sleep: '恢复与活动：每日睡眠时长 (h) vs 7h 基准线',
+    rhr: '恢复与活动：静息心率趋势 (bpm)',
+    stress: '恢复与活动：每日压力均值',
+    steps: '恢复与活动：每日步数 vs 6000 步参考线',
+  };
+  document.getElementById('recTitle').textContent = titles[m];
+  const getter = r => m === 'sleep' ? r.sleep_h : (m === 'rhr' ? r.rhr : (m === 'stress' ? r.stress : r.steps));
+  const pts = rows.filter(r => getter(r) != null);
+  if (!pts.length) { box.innerHTML = '<p style="color:var(--muted)">当前区间无该项记录</p>'; return; }
+
+  const W = 1160, H = 250, pad = { l: 56, r: 28, t: 26, b: 36 };
+  const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const vals = pts.map(getter);
+
+  let minY = 0, maxY = Math.max(...vals) * 1.18;
+  if (m === 'sleep') maxY = Math.max(9.5, ...vals) * 1.08;
+  else if (m === 'rhr') { minY = Math.max(35, Math.min(...vals) - 5); maxY = Math.max(...vals) + 6; }
+  else if (m === 'stress') maxY = Math.max(60, ...vals) * 1.15;
+  else if (m === 'steps') maxY = Math.max(8000, ...vals) * 1.15;
+
+  const yPos = v => pad.t + ih * (1 - (v - minY) / Math.max(1e-6, maxY - minY));
+  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let k = 0; k <= 4; k++) {
+    const val = minY + (maxY - minY) * (k / 4);
+    const y = yPos(val);
+    svg += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
+    svg += `<text x="${pad.l-10}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--muted)">${m==='sleep'?val.toFixed(1):Math.round(val)}</text>`;
+  }
+
+  // Reference lines
+  if (m === 'sleep') {
+    const y7 = yPos(7.0), y6 = yPos(6.0);
+    svg += `<line x1="${pad.l}" y1="${y7}" x2="${W-pad.r}" y2="${y7}" stroke="var(--down)" stroke-width="1.4" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${W-pad.r-4}" y="${y7-5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--down)">建议基准 7.0 h</text>`;
+    svg += `<line x1="${pad.l}" y1="${y6}" x2="${W-pad.r}" y2="${y6}" stroke="var(--up)" stroke-width="1" stroke-dasharray="3,4" opacity="0.7"/>`;
+  } else if (m === 'steps') {
+    const y6k = yPos(6000);
+    svg += `<line x1="${pad.l}" y1="${y6k}" x2="${W-pad.r}" y2="${y6k}" stroke="var(--down)" stroke-width="1.3" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${W-pad.r-4}" y="${y6k-5}" text-anchor="end" font-size="11" font-weight="600" fill="var(--down)">6000 步</text>`;
+  }
+
+  const step = Math.max(1, Math.ceil(pts.length / 12));
+  if (m === 'rhr') {
+    const xPos = i => pts.length === 1 ? pad.l + iw/2 : pad.l + iw * (i / (pts.length - 1));
+    const poly = pts.map((p, i) => `${xPos(i)},${yPos(getter(p))}`).join(' ');
+    svg += `<polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/>`;
+    pts.forEach((p, i) => {
+      const x = xPos(i), y = yPos(getter(p));
+      svg += `<circle cx="${x}" cy="${y}" r="3.8" fill="var(--accent)" stroke="var(--card)" stroke-width="1.2"/>`;
+      if (i % step === 0 || i === pts.length - 1) {
+        svg += `<text x="${x}" y="${H-12}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${p.date.slice(5)}</text>`;
+      }
+      svg += `<rect x="${x-10}" y="${pad.t}" width="20" height="${ih}" fill="transparent" class="hover-rec" data-idx="${i}" style="cursor:pointer"/>`;
+    });
+  } else {
+    const bw = Math.max(4, Math.min(26, (iw / pts.length) * 0.65));
+    pts.forEach((p, i) => {
+      const v = getter(p);
+      const x = pad.l + iw * ((i + 0.5) / pts.length);
+      const y = yPos(v), h = Math.max(2, pad.t + ih - y);
+      let col = 'var(--accent)';
+      if (m === 'sleep') col = v < 6.0 ? 'var(--up)' : (v >= 7.0 ? 'var(--down)' : 'var(--gold)');
+      else if (m === 'stress') col = v >= 50 ? 'var(--up)' : (v >= 35 ? 'var(--gold)' : 'var(--down)');
+      else if (m === 'steps') col = v >= 6000 ? 'var(--down)' : 'var(--up)';
+      svg += `<rect x="${x-bw/2}" y="${y}" width="${bw}" height="${h}" rx="3" fill="${col}" opacity="0.82" class="hover-rec" data-idx="${i}" style="cursor:pointer"/>`;
+      if (i % step === 0 || i === pts.length - 1) {
+        svg += `<text x="${x}" y="${H-12}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${p.date.slice(5)}</text>`;
+      }
+    });
+  }
+  svg += `</svg>`;
+  box.innerHTML = svg;
+  box.querySelectorAll('.hover-rec').forEach(el => {
+    const rec = pts[Number(el.dataset.idx)];
+    el.addEventListener('mousemove', e => showTip(e, rec));
+    el.addEventListener('mouseleave', hideTip);
+  });
+}
+
+const esc = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const WD_NAMES = ['周日','周一','周二','周三','周四','周五','周六'];
+
+const PREV_WT_MAP = (() => {
+  const m = new Map();
+  let lastW = null;
+  for (const r of ALL) {
+    if (r.weight != null) {
+      if (lastW != null) m.set(r.date, r.weight - lastW);
+      lastW = r.weight;
+    }
+  }
+  return m;
+})();
+
+function classifyTraining(r) {
+  const raw = (r.training || r.events || '').trim();
+  if (r.strength) {
+    return { key: 'str', label: '力量', cls: 'str', text: raw };
+  }
+  if (/休息日/.test(raw)) {
+    return { key: 'rest', label: '休息日', cls: 'rest', text: raw };
+  }
+  if (/步行|跑步|爬楼|散步|骑行|游泳|有氧/.test(raw) && !/未报告|未确认|待补|正在按计划/.test(raw.slice(0, 12))) {
+    return { key: 'cardio', label: '有氧/步行', cls: 'cardio', text: raw };
+  }
+  if (!raw || /未报告|未确认|待补|留空|正在按计划|未记为/.test(raw)) {
+    return { key: 'pending', label: '待补充', cls: 'pending', text: raw || '暂无训练或事件记录' };
+  }
+  return { key: 'other', label: '日常', cls: 'rest', text: raw };
+}
+
+function summarizeNote(raw) {
+  if (!raw) return '暂无记录';
+  let s = raw
+    .replace(/（[^）]*未报[^）]*）/g, '')
+    .replace(/（[^）]*原计划[^）]*）/g, '')
+    .replace(/（[^）]*具体动作[^）]*）/g, '')
+    .replace(/\([^)]*未报[^)]*\)/g, '')
+    .replace(/[；;]\s*(具体动作|原计划|实际动作|未记为|是否完成|组数重量|消耗未估|未确认力量|未将计划).*$/g, '')
+    .replace(/[，,]\s*(完成组次|具体动作|实际动作|组数重量|消耗未估|未记为|待补或留空).*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s || raw;
+}
+
+function renderTable(rows) {
+  const q = state.query.trim().toLowerCase();
+  const hasWaist = rows.some(r => r.waist != null);
+  const hasSleep = rows.some(r => r.sleep_h != null);
+
+  const filtered = rows.slice().reverse().filter(r => {
+    const tr = classifyTraining(r);
+    if (state.trainFilter !== 'all' && tr.key !== state.trainFilter) return false;
+    if (!q) return true;
+    const mealTxt = (r.meals || []).map(m => `${m.type} ${m.food} ${m.portion} ${m.notes}`).join(' ');
+    return [r.date, r.training, r.events, r.conclusion, r.completeness, tr.label, mealTxt].join(' ').toLowerCase().includes(q);
+  });
+
+  document.getElementById('detailCount').textContent = `${filtered.length} 天`;
+  const clearBtn = document.getElementById('searchClear');
+  if (clearBtn) clearBtn.classList.toggle('show', q.length > 0);
+
+  const cols = [
+    { key: 'date', label: '日期', num: false },
+    { key: 'weight', label: '体重 / 7日均', num: true },
+    ...(hasWaist ? [{ key: 'waist', label: '腰围', num: true }] : []),
+    { key: 'kcal', label: '热量', num: true },
+    { key: 'protein', label: '蛋白', num: true },
+    ...(hasSleep ? [{ key: 'sleep', label: '睡眠', num: true }] : []),
+    { key: 'event', label: '训练与动态', num: false },
+    { key: 'act', label: '', num: true },
+  ];
+
+  document.getElementById('detailHead').innerHTML = `<tr>${cols.map(c => `<th class="${c.num ? 'num' : ''}">${c.label}</th>`).join('')}</tr>`;
+
+  const tbody = document.getElementById('detailBody');
+  const footer = document.getElementById('detailFooter');
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length}"><div class="empty-state">当前筛选条件下暂无匹配记录</div></td></tr>`;
+    footer.innerHTML = '';
+    return;
+  }
+
+  const shown = filtered.slice(0, state.pageSize);
+  const kcalTarget = S.kcal_target || 1700;
+  const protMin = S.protein_min || 120;
+
+  tbody.innerHTML = shown.map((r) => {
+    const dt = parseDate(r.date);
+    const wd = WD_NAMES[dt.getDay()];
+    const trInfo = classifyTraining(r);
+    const shortTxt = summarizeNote(trInfo.text);
+    const diff = PREV_WT_MAP.get(r.date);
+    const isOpen = state.openDates.has(r.date);
+
+    let wtHtml = `<span class="empty-val">—</span>`;
+    if (r.weight != null) {
+      const deltaHtml = diff != null
+        ? `<span class="wt-delta ${diff <= 0 ? 'down' : 'up'}">${diff < 0 ? '↓' : (diff > 0 ? '↑' : '·')}${Math.abs(diff).toFixed(2)}</span>`
+        : '';
+      const maHtml = r.ma7 != null ? `<div class="wt-sub">均 ${fmt(r.ma7)}</div>` : '';
+      wtHtml = `<div class="wt-cell"><span class="wt-main">${fmt(r.weight)}</span>${deltaHtml}${maHtml}</div>`;
+    }
+
+    let kcalHtml = `<span class="empty-val">—</span>`;
+    if (r.kcal != null) {
+      const kPct = Math.min(100, Math.max(4, (r.kcal / kcalTarget) * 100));
+      const kCol = r.kcal < 1400 ? 'var(--up)' : (r.kcal > kcalTarget + 250 ? 'var(--gold)' : 'var(--down)');
+      kcalHtml = `<div class="metric-cell"><span class="metric-val">${Math.round(r.kcal)}</span><span class="metric-unit">kcal</span><div class="mini-bar"><i style="width:${kPct.toFixed(0)}%;background:${kCol}"></i></div></div>`;
+    }
+
+    let protHtml = `<span class="empty-val">—</span>`;
+    if (r.protein != null) {
+      const pPct = Math.min(100, Math.max(4, (r.protein / protMin) * 100));
+      const pCol = r.protein >= protMin ? 'var(--down)' : 'var(--up)';
+      protHtml = `<div class="metric-cell"><span class="metric-val">${fmt(r.protein, 1)}</span><span class="metric-unit">g</span><div class="mini-bar"><i style="width:${pPct.toFixed(0)}%;background:${pCol}"></i></div></div>`;
+    }
+
+    const detailCards = [
+      r.training ? `<div class="detail-box"><div class="d-k">训练与活动</div><div class="d-v">${esc(r.training)}</div></div>` : '',
+      r.conclusion ? `<div class="detail-box"><div class="d-k">当日小结</div><div class="d-v">${esc(r.conclusion)}</div></div>` : '',
+      r.events ? `<div class="detail-box"><div class="d-k">用药与健康事件</div><div class="d-v">${esc(r.events)}</div></div>` : '',
+      r.sleep_h != null ? `<div class="detail-box"><div class="d-k">睡眠记录</div><div class="d-v"><b>${fmt(r.sleep_h)} h</b>${r.sleep_score != null ? '（' + Math.round(r.sleep_score) + '分）' : ''}${r.sleep_span ? ' · ' + esc(r.sleep_span) : ''}</div></div>` : '',
+      (r.steps != null || r.rhr != null || r.stress != null) ? `<div class="detail-box"><div class="d-k">手环恢复与活动</div><div class="d-v">${[r.steps != null ? '步数 <b>' + r.steps.toLocaleString() + '</b>' : '', r.rhr != null ? '静息心率 <b>' + Math.round(r.rhr) + ' bpm</b>' : '', r.avg_hr != null ? '日均心率 ' + Math.round(r.avg_hr) + ' bpm' : '', r.stress != null ? '压力均值 <b>' + Math.round(r.stress) + '</b>' : ''].filter(Boolean).join(' · ')}</div></div>` : '',
+      (r.condition || r.completeness) ? `<div class="detail-box"><div class="d-k">称重与记录状态</div><div class="d-v">${[r.condition, r.completeness].filter(Boolean).map(esc).join(' · ')}</div></div>` : '',
+    ].filter(Boolean).join('');
+
+    const mealCount = (r.meals || []).length;
+    const mealHtml = mealCount ? `
+      <div class="meal-sec-head"><span>饮食流水（共 ${mealCount} 项）</span><span>${r.kcal != null ? Math.round(r.kcal) + ' kcal · ' + fmt(r.protein, 1) + ' g 蛋白' : ''}</span></div>
+      <table class="meal-subtbl">
+        <thead><tr><th>餐次</th><th>食物 / 饮品</th><th>份量</th><th class="num">热量 kcal</th><th class="num">蛋白 g</th><th>备注</th></tr></thead>
+        <tbody>${r.meals.map(m => `
+          <tr>
+            <td style="white-space:nowrap"><span class="badge">${esc(m.type)}</span></td>
+            <td><b>${esc(m.food)}</b>${m.done ? '' : ' <span class="badge pending">未完成</span>'}</td>
+            <td style="white-space:nowrap">${esc(m.portion || '—')}</td>
+            <td class="num">${m.kcal != null ? Math.round(m.kcal) : '—'}</td>
+            <td class="num">${m.prot != null ? fmt(m.prot, 1) : '—'}</td>
+            <td style="color:var(--muted)">${esc(m.notes || '')}</td>
+          </tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="3">当日合计</td><td class="num">${r.kcal != null ? Math.round(r.kcal) : '—'}</td><td class="num">${r.protein != null ? fmt(r.protein, 1) : '—'}</td><td></td></tr></tfoot>
+      </table>` : `<div style="font-size:12.5px;color:var(--muted)">当日暂无饮食明细记录。</div>`;
+
+    return `
+      <tr class="day-row ${isOpen ? 'open' : ''}" data-date="${r.date}">
+        <td class="date-cell"><span class="date-main">${r.date}</span><span class="date-wd">${wd}</span></td>
+        <td class="num">${wtHtml}</td>
+        ${hasWaist ? `<td class="num">${r.waist != null ? `<span class="metric-val">${fmt(r.waist,1)}</span><span class="metric-unit">cm</span>` : '<span class="empty-val">—</span>'}</td>` : ''}
+        <td class="num">${kcalHtml}</td>
+        <td class="num">${protHtml}</td>
+        ${hasSleep ? `<td class="num">${r.sleep_h != null ? `<span class="metric-val">${fmt(r.sleep_h)}</span><span class="metric-unit">h</span>` : '<span class="empty-val">—</span>'}</td>` : ''}
+        <td class="event-cell" title="${esc(trInfo.text)}">
+          <div class="event-line">
+            <span class="badge ${trInfo.cls}">${trInfo.label}</span>
+            <span class="event-txt ${trInfo.key === 'str' || trInfo.key === 'cardio' ? 'strong' : ''}">${esc(shortTxt)}</span>
+          </div>
+        </td>
+        <td class="act-cell"><span class="row-toggle">${isOpen ? '收起' : '详情'} <span class="chev">▾</span></span></td>
+      </tr>
+      <tr class="detail-row ${isOpen ? 'open' : ''}" data-det-date="${r.date}">
+        <td colspan="${cols.length}">
+          <div class="detail-panel">
+            ${detailCards ? `<div class="detail-grid">${detailCards}</div>` : ''}
+            ${mealHtml}
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('tr.day-row').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const d = tr.dataset.date;
+      const det = tbody.querySelector(`tr.detail-row[data-det-date="${d}"]`);
+      const isOpen = tr.classList.toggle('open');
+      if (isOpen) state.openDates.add(d); else state.openDates.delete(d);
+      if (det) det.classList.toggle('open', isOpen);
+      const tog = tr.querySelector('.row-toggle');
+      if (tog) tog.innerHTML = `${isOpen ? '收起' : '详情'} <span class="chev">▾</span>`;
+    });
+  });
+
+  const remain = filtered.length - shown.length;
+  footer.innerHTML = `
+    <span>当前显示 <b>${shown.length}</b> / ${filtered.length} 天</span>
+    <div class="tbl-footer-acts">
+      ${remain > 0 ? `<button type="button" class="btn" id="btnLoadMore">加载更多（剩余 ${remain} 天）</button><button type="button" class="btn" id="btnShowAll">展开全部</button>` : ''}
+      ${state.pageSize > 10 && filtered.length > 10 ? `<button type="button" class="btn" id="btnCollapse">收起至前10天</button>` : ''}
+    </div>`;
+
+  const btnMore = document.getElementById('btnLoadMore');
+  if (btnMore) btnMore.addEventListener('click', () => { state.pageSize += 15; renderTable(rows); });
+  const btnAll = document.getElementById('btnShowAll');
+  if (btnAll) btnAll.addEventListener('click', () => { state.pageSize = filtered.length; renderTable(rows); });
+  const btnCol = document.getElementById('btnCollapse');
+  if (btnCol) btnCol.addEventListener('click', () => { state.pageSize = 10; renderTable(rows); });
+}
+
+function redraw() {
+  const rows = getFiltered();
+  renderWeightChart(rows);
+  renderNutChart(rows);
+  renderRecChart(rows);
+  renderTable(rows);
+}
+
+document.querySelectorAll('#rangeSeg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#rangeSeg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); state.days = Number(b.dataset.days); state.pageSize = 10; redraw();
+}));
+document.querySelectorAll('#axisSeg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#axisSeg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); state.axis = b.dataset.axis; redraw();
+}));
+document.querySelectorAll('#nutSeg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#nutSeg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); state.nutMetric = b.dataset.metric; redraw();
+}));
+document.querySelectorAll('#recSeg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#recSeg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); state.recMetric = b.dataset.metric; redraw();
+}));
+document.querySelectorAll('#trainSeg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#trainSeg button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); state.trainFilter = b.dataset.train; state.pageSize = 10; renderTable(getFiltered());
+}));
+document.getElementById('toggleMa').addEventListener('click', () => { state.showMa = !state.showMa; redraw(); });
+document.getElementById('searchInput').addEventListener('input', e => { state.query = e.target.value; state.pageSize = 10; renderTable(getFiltered()); });
+document.getElementById('searchClear').addEventListener('click', () => {
+  const inp = document.getElementById('searchInput');
+  inp.value = ''; state.query = ''; state.pageSize = 10; renderTable(getFiltered()); inp.focus();
+});
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  document.getElementById('themeBtn').textContent = isDark ? '切换暗色' : '切换亮色';
+});
+
+initKPIs();
+redraw();
+</script>
+</body>
+</html>

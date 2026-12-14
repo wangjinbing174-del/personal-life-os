@@ -1,0 +1,11 @@
+{
+  "description": "人工交易用途补充模板。复制为 manual_review_overrides.json 后填写待确认交易的真实用途。",
+  "records": [
+    {
+      "transaction_id": "DEMO_WX_20250315_001",
+      "purpose": "朋友聚餐AA吃饭",
+      "provenance": "user",
+      "note": "示例：人工补充无备注转账的真实用途"
+    }
+  ]
+}

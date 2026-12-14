@@ -1,0 +1,10 @@
+# Core pipelines (health_db.py, normalize_bills.py, enrich_finance_analysis.py,
+# verify_analysis.py, prepare_workbook_data.py, update_finance_overview.py)
+# require Python 3.10+ standard library only.
+
+# Optional: needed for Excel workbook generation (02_财务管理/脚本/build_finance_workbook.py)
+# and Excel import/export in 01_健康管理/脚本/health_db.py
+openpyxl>=3.1.0
+
+# Optional: needed only if rendering high-res PNG weight trend charts
+# matplotlib>=3.8.0

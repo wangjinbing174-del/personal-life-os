@@ -1,0 +1,45 @@
+# ==============================================================================
+# Personal Life OS — Privacy-First .gitignore
+# ==============================================================================
+# Core principle: Never commit real personal health records, raw bills, photos,
+# or private journals. Only commit code, templates, and synthetic demo data.
+
+# Python & Node artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Obsidian local workspace state (keep plugin/theme templates if desired)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+
+# 01_健康管理 — Private Health Data & Media
+01_健康管理/数据/*.db
+01_健康管理/数据/*.db-journal
+01_健康管理/数据/*.db-wal
+01_健康管理/_备份归档/**
+!01_健康管理/_备份归档/.gitkeep
+01_健康管理/信息记录/每次饮食照片/**
+!01_健康管理/信息记录/每次饮食照片/.gitkeep
+01_健康管理/信息记录/手环记录信息/**
+01_健康管理/信息记录/健康资料/**
+
+# 02_财务管理 — Real Bills, Personal Rules & Generated Reports
+02_财务管理/原始账单/**
+!02_财务管理/原始账单/.gitkeep
+!02_财务管理/原始账单/demo_bills/**
+02_财务管理/脚本/finance_rules.json
+02_财务管理/脚本/manual_review_overrides.json
+02_财务管理/复盘报告/**
+!02_财务管理/复盘报告/.gitkeep
+!02_财务管理/复盘报告/demo_2025复盘/**
+
+# Temporary build / preview artifacts
+*.inspect.ndjson
+**/preview/
